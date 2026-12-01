@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>방명록 앱 자동 배포: DevOps 발표</title>
+<style>
+  :root {
+    --ink: #17202b;
+    --muted: #5d6877;
+    --line: #dde2e8;
+    --bg: #e6e9ee;
+    --paper: #ffffff;
+    --soft: #f4f6f8;
+    --accent: #0f766e;
+    --accent-dark: #0b5a54;
+    --accent-soft: #e0f1ee;
+    --warn: #b45309;
+    --warn-soft: #fcefdc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: "Pretendard", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+
+  /* 1280 x 720 고정 무대를 화면에 맞춰 확대/축소 */
+  #stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0;
+    background: var(--paper); box-shadow: 0 8px 40px rgba(20, 30, 45, .22); overflow: hidden; }
+  .slide { position: absolute; inset: 0; display: none; }
+  .slide.active { display: block; }
+
+  /* 공통 머리글 */
+  .head { height: 92px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 56px; border-bottom: 1px solid var(--line); }
+  .head h2 { font-size: 38px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 16px; }
+  .head h2::before { content: ""; width: 8px; height: 38px; background: var(--accent); border-radius: 3px; }
+  .chip { font-size: 18px; color: var(--accent-dark); background: var(--accent-soft); padding: 6px 16px; border-radius: 999px; font-weight: 700; }
+  .chip.warn { color: var(--warn); background: var(--warn-soft); }
+  .body { position: absolute; left: 0; right: 0; top: 92px; bottom: 44px; padding: 28px 56px; }
+  .foot { position: absolute; left: 56px; right: 56px; bottom: 0; height: 44px; display: flex; align-items: center;
+    justify-content: space-between; font-size: 15px; color: var(--muted); }
+  .foot .bar { position: absolute; left: -56px; right: -56px; top: 0; height: 3px; background: var(--line); }
+  .foot .bar i { display: block; height: 100%; background: var(--accent); }
+
+  /* 표지 */
+  .slide.cover.active { display: flex; }
+  .cover .left { width: 420px; background: var(--accent-dark); color: #fff; padding: 64px 48px; display: flex; flex-direction: column; justify-content: space-between; }
+  .cover .left .k { font-size: 20px; letter-spacing: .12em; opacity: .85; }
+  .cover .left .stack { display: flex; flex-direction: column; gap: 12px; }
+  .cover .left .stack span { font-size: 24px; font-weight: 700; padding: 12px 20px; border: 1.5px solid rgba(255,255,255,.55); border-radius: 12px; }
+  .cover .right { flex: 1; padding: 0 72px; display: flex; flex-direction: column; justify-content: center; }
+  .cover .right h1 { font-size: 66px; line-height: 1.22; letter-spacing: -0.03em; }
+  .cover .right p { margin-top: 28px; font-size: 26px; color: var(--muted); line-height: 1.6; }
+  .cover .right b { color: var(--ink); }
+
+  /* 카드, 목록 */
+  .grid { display: grid; gap: 18px; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: 1fr 1fr 1fr; }
+  .card { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; }
+  .card .n { font-size: 17px; font-weight: 800; color: var(--accent); margin-bottom: 8px; }
+  .card .t { font-size: 25px; font-weight: 800; line-height: 1.3; }
+  .card .d { margin-top: 8px; font-size: 19px; color: var(--muted); line-height: 1.5; }
+  .card.warn { background: #fffaf2; border-color: #f0dcc0; }
+  .card.warn .n { color: var(--warn); }
+  .row { display: flex; gap: 12px; font-size: 19px; line-height: 1.5; margin-top: 6px; }
+  .row b { flex: 0 0 52px; color: var(--warn); }
+  ul.list { list-style: none; }
+  ul.list li { font-size: 24px; line-height: 1.45; padding: 10px 0 10px 34px; position: relative; border-bottom: 1px solid var(--line); }
+  ul.list li::before { content: ""; position: absolute; left: 6px; top: 22px; width: 12px; height: 12px; background: var(--accent); border-radius: 3px; }
+  ul.list li small { display: block; font-size: 18px; color: var(--muted); margin-top: 2px; }
+  .cols { display: flex; gap: 32px; height: 100%; }
+  .cols .l { flex: 1.15; min-width: 0; }
+  .cols .r { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .note { margin-top: 14px; font-size: 21px; color: var(--muted); }
+  .note b { color: var(--accent-dark); }
+
+  /* 타임라인 */
+  .tl { display: flex; align-items: stretch; gap: 0; height: 100%; }
+  .tl .step { flex: 1; background: var(--soft); border: 1px solid var(--line); border-radius: 16px; padding: 24px 26px; }
+  .tl .step .w { font-size: 18px; font-weight: 800; color: var(--accent); }
+  .tl .step h3 { font-size: 30px; margin: 6px 0 14px; }
+  .tl .step li { list-style: none; font-size: 21px; line-height: 1.6; padding-left: 20px; position: relative; }
+  .tl .step li::before { content: "·"; position: absolute; left: 4px; font-weight: 800; color: var(--accent); }
+  .tl .arrow { flex: 0 0 44px; display: flex; align-items: center; justify-content: center; font-size: 34px; color: var(--accent); }
+
+  /* 파이프라인 */
+  .flow { display: grid; grid-template-columns: 1fr 44px 1fr 44px 1fr; grid-auto-rows: auto; row-gap: 20px; align-items: stretch; }
+  .flow .box { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px; }
+  .flow .box .n { font-size: 16px; font-weight: 800; color: var(--accent); }
+  .flow .box .t { font-size: 23px; font-weight: 800; margin-top: 4px; line-height: 1.3; }
+  .flow .box .d { font-size: 17px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+  .flow .ar { display: flex; align-items: center; justify-content: center; font-size: 30px; color: var(--accent); }
+  .flow .ar.empty { visibility: hidden; }
+  .banner { margin-top: 22px; background: var(--accent-dark); color: #fff; border-radius: 14px; padding: 18px 26px; font-size: 24px; font-weight: 700; text-align: center; }
+
+  /* 코드 */
+  pre { background: #12202a; color: #e6f0f2; border-radius: 12px; padding: 18px 22px; font-size: 19px; line-height: 1.55;
+    font-family: "JetBrains Mono", "D2Coding", Consolas, "Courier New", monospace; overflow: hidden; }
+  pre .k { color: #7dd3c7; }
+  pre .c { color: #8aa0a8; }
+
+  /* 표 */
+  table { width: 100%; border-collapse: collapse; font-size: 20px; }
+  th { text-align: left; background: var(--accent-dark); color: #fff; padding: 10px 16px; font-weight: 700; }
+  th:first-child { border-radius: 10px 0 0 0; } th:last-child { border-radius: 0 10px 0 0; }
+  td { padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: top; line-height: 1.4; }
+  td:first-child { font-weight: 800; color: var(--accent-dark); white-space: nowrap; }
+
+  /* 스크린샷 자리: 이미지가 없으면 점선 상자로 보인다 */
+  figure { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; position: relative; display: flex; flex-direction: column; }
+  figure img { display: block; width: 100%; height: 100%; object-fit: contain; background: #fff; flex: 1; min-height: 0; }
+  figure figcaption { font-size: 15px; color: var(--muted); padding: 6px 12px; border-top: 1px solid var(--line); background: #fff; }
+  figure.missing { border: 2px dashed #b9c2cd; align-items: center; justify-content: center; }
+  figure.missing img { display: none; }
+  figure.missing::before { content: "캡처 넣기: " attr(data-name); font-size: 18px; color: var(--muted); padding: 18px; text-align: center; }
+  figure.missing figcaption { position: absolute; left: 0; right: 0; bottom: 0; }
+
+  /* 발표 메모 */
+  .notes { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #12202a; color: #fff;
+    padding: 14px 28px; font-size: 18px; line-height: 1.6; }
+  .notes.show { display: block; }
+  .hint { position: fixed; left: 12px; top: 8px; font-size: 12px; color: #8793a1; z-index: 9; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 1. 표지 -->
+  <section class="slide cover">
+    <div class="left">
+      <div class="k">DEVOPS PROJECT</div>
+      <div class="stack"><span>Docker</span><span>Kubernetes</span><span>GitHub Actions</span><span>Argo CD</span></div>
+    </div>
+    <div class="right">
+      <h1>방명록 앱을<br>Git으로 자동 배포하기</h1>
+      <p>코드를 고치면 검사, 이미지 빌드, 배포까지<br>Git을 기준으로 이어지게 만든 과정<br><b>발표자: 202444015 유지현</b> · 인하공업전문대학 DevOps</p>
+    </div>
+    <script type="text/plain" class="notes-text">안녕하세요, 유지현입니다. 방명록 앱 하나를 Docker부터 쿠버네티스, GitHub Actions, Argo CD까지 이어서 Git으로 자동 배포하게 만든 과정을 소개하겠습니다.</script>
+  </section>
+
+  <!-- 2. 진행 과정 -->
+  <section class="slide">
+    <div class="head"><h2>무엇을 만들었나</h2><span class="chip">9 ~ 13주차</span></div>
+    <div class="body">
+      <div class="tl">
+        <div class="step"><div class="w">9 ~ 11주차</div><h3>쿠버네티스에 올리기</h3>
+          <ul><li>파드, Deployment, Service(NodePort)</li><li>스케일링, 롤링 업데이트, 롤백</li><li>ConfigMap, Secret으로 설정 분리</li><li>readiness, liveness 프로브</li></ul></div>
+        <div class="arrow">→</div>
+        <div class="step"><div class="w">12주차</div><h3>CI 자동화</h3>
+          <ul><li>GitHub Actions로 검사와 테스트</li><li>이미지를 ghcr.io에 자동 저장</li><li>태그는 커밋 해시 7자리</li><li>main 브랜치 보호 규칙</li></ul></div>
+        <div class="arrow">→</div>
+        <div class="step"><div class="w">13주차</div><h3>GitOps (Argo CD)</h3>
+          <ul><li>Git과 클러스터를 계속 비교</li><li>자동 동기화, selfHeal, prune</li><li>git revert로 롤백</li><li>이미지 태그 PR로 배포</li></ul></div>
+      </div>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">9주차부터 11주차까지는 방명록을 쿠버네티스에 올리고 스케일링, 롤링 업데이트, ConfigMap과 Secret, 프로브를 다뤘습니다. 12주차에는 GitHub Actions로 검사와 이미지 빌드를 자동화했고, 13주차에는 Argo CD로 Git 기준의 배포를 만들었습니다.</script>
+  </section>
+
+  <!-- 3. 전체 흐름 -->
+  <section class="slide">
+    <div class="head"><h2>전체 흐름</h2><span class="chip">코드 수정 → 배포</span></div>
+    <div class="body">
+      <div class="flow">
+        <div class="box"><div class="n">1</div><div class="t">코드 수정 후 PR</div><div class="d">main에는 직접 올릴 수 없어요</div></div>
+        <div class="ar">→</div>
+        <div class="box"><div class="n">2</div><div class="t">GitHub Actions 검사</div><div class="d">코드 검사(ruff)와 테스트</div></div>
+        <div class="ar">→</div>
+        <div class="box"><div class="n">3</div><div class="t">main에 머지</div><div class="d">검사를 통과해야 머지돼요</div></div>
+
+        <div class="box"><div class="n">4</div><div class="t">이미지 빌드, ghcr.io 저장</div><div class="d">태그는 커밋 해시 7자리</div></div>
+        <div class="ar">→</div>
+        <div class="box"><div class="n">5</div><div class="t">이미지 태그를 PR로 수정</div><div class="d">deployment.yaml에 기록</div></div>
+        <div class="ar">→</div>
+        <div class="box"><div class="n">6</div><div class="t">Argo CD가 감지해 반영</div><div class="d">클러스터가 새 이미지로 교체</div></div>
+      </div>
+      <div class="banner">사람이 kubectl을 직접 치지 않아요. 기준은 항상 Git입니다.</div>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">전체 흐름입니다. 코드를 고쳐 PR을 올리면 Actions가 검사와 테스트를 하고, 통과하면 머지됩니다. main에서 이미지가 만들어져 ghcr.io에 올라가고, 배포 설정의 이미지 태그를 PR로 바꾸면 Argo CD가 감지해서 클러스터에 반영합니다. 모든 기준은 Git입니다.</script>
+  </section>
+
+  <!-- 4. 12주차 CI -->
+  <section class="slide">
+    <div class="head"><h2>12주차: GitHub Actions CI</h2><span class="chip">build.yml</span></div>
+    <div class="body">
+      <div class="cols">
+        <div class="l">
+          <ul class="list">
+            <li>코드 검사(ruff) → 앱 테스트(unittest)<small>둘 다 통과해야 다음 단계로 가요</small></li>
+            <li>이미지 빌드는 PR에서도, 푸시는 main에서만<small>태그는 커밋 해시 7자리와 latest</small></li>
+            <li>main 보호 규칙<small>PR을 거치고 build 검사를 통과해야 머지</small></li>
+            <li>결과: PR #3, #4 머지, 이미지가 ghcr.io에 저장됨</li>
+          </ul>
+        </div>
+        <div class="r">
+          <figure data-name="week12/images/01-actions.png" style="flex:1"><img src="week12/images/01-actions.png" alt="Actions" onerror="this.parentNode.classList.add('missing')"><figcaption>Actions: main 실행 성공</figcaption></figure>
+          <figure data-name="week12/images/02-package.png" style="flex:1"><img src="week12/images/02-package.png" alt="Packages" onerror="this.parentNode.classList.add('missing')"><figcaption>Packages: 해시 태그 이미지</figcaption></figure>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">12주차에는 build.yml로 CI를 만들었습니다. 코드 검사와 테스트를 통과해야 하고, 이미지는 main에서만 ghcr.io에 올라갑니다. 태그는 커밋 해시 7자리입니다. main에는 PR과 검사 통과 없이는 올릴 수 없게 보호 규칙도 걸었습니다.</script>
+  </section>
+
+  <!-- 5. Argo CD 설정 -->
+  <section class="slide">
+    <div class="head"><h2>13주차: Argo CD에 앱 등록</h2><span class="chip">argocd-application.yaml</span></div>
+    <div class="body">
+      <div class="cols">
+        <div class="l">
+<pre><span class="k">repoURL:</span> github.com/ericlair/2026_DevOps.git
+<span class="k">targetRevision:</span> main
+<span class="k">path:</span> guestbook/k8s        <span class="c"># 이 폴더의 YAML을 기준으로</span>
+<span class="k">syncPolicy:</span>
+  <span class="k">automated:</span>
+    <span class="k">prune:</span> true             <span class="c"># Git에서 지우면 삭제</span>
+    <span class="k">selfHeal:</span> true          <span class="c"># 손으로 바꾸면 원복</span></pre>
+          <p class="note"><b>Git에 있는 YAML = 클러스터의 정답.</b> 다르면 Argo CD가 맞춰요.</p>
+        </div>
+        <div class="r">
+          <figure data-name="week13/images/01-synced.png" style="flex:1"><img src="week13/images/01-synced.png" alt="Synced Healthy" onerror="this.parentNode.classList.add('missing')"><figcaption>Argo CD: Synced, Healthy</figcaption></figure>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">Argo CD에는 이 설정 파일로 앱을 등록했습니다. guestbook/k8s 폴더의 YAML을 기준으로 삼고, prune을 켜면 Git에서 지운 것이 클러스터에서도 지워지고, selfHeal을 켜면 손으로 바꿔도 원래대로 돌아옵니다. 화면에서 Synced와 Healthy가 초록으로 보입니다.</script>
+  </section>
+
+  <!-- 6. 실습 결과 -->
+  <section class="slide">
+    <div class="head"><h2>실습 결과: Git이 기준</h2><span class="chip">13주차 실습 1~4</span></div>
+    <div class="body">
+      <table>
+        <tr><th>실습</th><th>한 일</th><th>결과</th></tr>
+        <tr><td>Git으로 변경</td><td>replicas 2 → 4 (PR #6)</td><td>Argo CD가 파드를 4개로 늘림</td></tr>
+        <tr><td>손으로 변경</td><td>kubectl scale로 10개로 늘림</td><td>selfHeal이 4개로 되돌림 (6개 삭제)</td></tr>
+        <tr><td>롤백</td><td>git revert (PR #7)</td><td>4 → 2로 복구</td></tr>
+        <tr><td>삭제(prune)</td><td>ConfigMap 추가 #8, 삭제 #9</td><td>추가하면 생기고, 지우면 사라짐</td></tr>
+      </table>
+      <div class="grid g2" style="margin-top:18px; height:228px">
+        <figure data-name="week13/images/02-scale4.png"><img src="week13/images/02-scale4.png" alt="replicas 4" onerror="this.parentNode.classList.add('missing')"><figcaption>replicas 4: 파드 4개</figcaption></figure>
+        <figure data-name="week13/images/03-selfheal.png"><img src="week13/images/03-selfheal.png" alt="selfHeal" onerror="this.parentNode.classList.add('missing')"><figcaption>selfHeal: 10개에서 4개로 복귀</figcaption></figure>
+      </div>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">실습 결과입니다. Git에서 replicas를 4로 바꾸는 PR을 머지하니 Argo CD가 파드를 4개로 늘렸습니다. 손으로 10개로 늘렸더니 Argo CD가 4개로 되돌렸습니다. git revert로 롤백하니 다시 2개가 됐고, 설정 파일을 추가하고 지우면 클러스터에도 그대로 생기고 사라졌습니다.</script>
+  </section>
+
+  <!-- 7. CI에서 배포까지 -->
+  <section class="slide">
+    <div class="head"><h2>CI에서 배포까지 한 번에</h2><span class="chip">13주차 실습 5</span></div>
+    <div class="body">
+      <div class="cols">
+        <div class="l">
+          <ul class="list">
+            <li>제목을 <b>new → CI/CD</b>로 수정하는 PR #10<small>머지하면 main에서 CI가 이미지를 빌드</small></li>
+            <li>새 이미지 태그 <b>8dc8817</b> 확인<small>Actions가 ghcr.io에 저장</small></li>
+            <li>deployment.yaml의 image를 이 태그로 바꾸는 PR #11<small>배포 설정도 Git에 기록</small></li>
+            <li>Argo CD가 새 이미지로 파드를 교체<small>브라우저에 CI/CD 제목이 보임</small></li>
+          </ul>
+        </div>
+        <div class="r">
+          <figure data-name="week13/images/04-cicd.png" style="flex:1"><img src="week13/images/04-cicd.png" alt="CI/CD" onerror="this.parentNode.classList.add('missing')"><figcaption>배포된 방명록: 제목이 CI/CD</figcaption></figure>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">마지막 실습은 처음부터 끝까지 이어서 해 보는 것입니다. 제목을 CI/CD로 바꾸는 PR을 머지하니 CI가 이미지를 만들었고, 그 태그를 배포 설정에 넣는 PR을 머지하니 Argo CD가 새 이미지로 교체했습니다. 브라우저에서 제목이 CI/CD로 바뀐 것을 확인했습니다.</script>
+  </section>
+
+  <!-- 8. 막혔던 것 -->
+  <section class="slide">
+    <div class="head"><h2>막혔던 것</h2><span class="chip warn">증상 → 원인 → 해결</span></div>
+    <div class="body">
+      <div class="grid g2">
+        <div class="card warn"><div class="n">10주차</div><div class="t">파드가 1/2 Error</div>
+          <div class="row"><b>원인</b><span>create와 apply를 섞어 컨테이너가 합쳐짐</span></div>
+          <div class="row"><b>해결</b><span>삭제 후 apply 하나로 다시 만듦</span></div></div>
+        <div class="card warn"><div class="n">11주차</div><div class="t">ImagePullBackOff</div>
+          <div class="row"><b>원인</b><span>교안의 이미지를 찾을 수 없음</span></div>
+          <div class="row"><b>해결</b><span>내 이미지로 교체</span></div></div>
+        <div class="card warn"><div class="n">12주차</div><div class="t">푸시가 permission_denied</div>
+          <div class="row"><b>원인</b><span>내 PC에서 올린 패키지가 저장소와 연결 안 됨 (추정)</span></div>
+          <div class="row"><b>해결</b><span>패키지에 Write 권한을 주고 재실행</span></div></div>
+        <div class="card warn"><div class="n">12주차</div><div class="t">재시작 후 파드 0/1</div>
+          <div class="row"><b>원인</b><span>DNS가 뜨기 전에 앱이 시작해 redis를 못 찾음</span></div>
+          <div class="row"><b>해결</b><span>파드를 새로 만들어 해결</span></div></div>
+      </div>
+      <p class="note"><b>공통점:</b> 에러 문구와 로그의 Events에 원인이 있었어요.</p>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">막힌 곳도 있었습니다. 10주차에는 create와 apply를 섞어 파드가 1/2 Error가 됐고, 11주차에는 교안 이미지를 못 찾아 제 이미지로 바꿨습니다. 12주차에는 CI 푸시가 permission_denied로 거부됐는데 패키지에 저장소 쓰기 권한을 주니 풀렸습니다. 재시작 후에는 DNS 때문에 파드가 준비되지 않아 파드를 새로 만들어 해결했습니다. 모두 에러 문구와 로그에서 원인을 찾았습니다.</script>
+  </section>
+
+  <!-- 9. 배운 점 -->
+  <section class="slide">
+    <div class="head"><h2>배운 점</h2><span class="chip">정리</span></div>
+    <div class="body" style="display:flex; flex-direction:column; justify-content:center">
+      <ul class="list">
+        <li>Git이 기준이면 기록과 롤백이 쉬워요<small>되돌리는 것도 PR 하나, 손으로 바꿔도 원래대로</small></li>
+        <li>자동 검사 덕분에 main이 깨지지 않아요<small>PR과 검사 통과가 머지 조건</small></li>
+        <li>에러는 로그와 Events의 문구에서 시작해요<small>permission_denied, name resolution 모두 문구가 원인을 알려줌</small></li>
+      </ul>
+      <div class="banner" style="margin-top:34px">감사합니다</div>
+    </div>
+    <div class="foot"><span>방명록 앱 자동 배포</span><span class="pg"></span><div class="bar"><i></i></div></div>
+    <script type="text/plain" class="notes-text">정리하면, Git을 기준으로 두니 기록과 롤백이 쉬웠고, 자동 검사 덕분에 main이 깨지지 않았습니다. 막혔을 때는 로그와 Events의 문구를 읽는 것에서 시작하면 된다는 걸 배웠습니다. 감사합니다.</script>
+  </section>
+
+</div>
+
+<div class="hint">← → 이동 · N 발표 메모 · F 전체화면</div>
+<div class="notes" id="notes"></div>
+
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var notes = document.getElementById('notes');
+  var i = 0;
+
+  function fit() {
+    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    stage.style.transform = 'translate(' + ((window.innerWidth - 1280 * s) / 2) + 'px,' + ((window.innerHeight - 720 * s) / 2) + 'px) scale(' + s + ')';
+  }
+
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach(function (s, k) {
+      s.classList.toggle('active', k === i);
+      var pg = s.querySelector('.pg');
+      if (pg) pg.textContent = (k + 1) + ' / ' + slides.length;
+      var bar = s.querySelector('.bar i');
+      if (bar) bar.style.width = ((k + 1) / slides.length * 100) + '%';
+    });
+    var t = slides[i].querySelector('.notes-text');
+    notes.textContent = t ? t.textContent : '';
+    try { history.replaceState(null, '', '#' + (i + 1)); } catch (e) {}
+  }
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') { e.preventDefault(); show(i + 1); }
+    else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); show(i - 1); }
+    else if (k === 'Home') show(0);
+    else if (k === 'End') show(slides.length - 1);
+    else if (k === 'n' || k === 'N') notes.classList.toggle('show');
+    else if (k === 'f' || k === 'F') {
+      if (!document.fullscreenElement) { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen(); }
+      else if (document.exitFullscreen) document.exitFullscreen();
+    }
+  });
+
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('.notes')) return;
+    show(e.clientX > window.innerWidth / 2 ? i + 1 : i - 1);
+  });
+
+  setTimeout(function () { var h = document.querySelector('.hint'); if (h) h.style.display = 'none'; }, 5000);
+  window.addEventListener('resize', fit);
+  fit();
+  var start = parseInt((location.hash || '').replace('#', ''), 10);
+  show(isNaN(start) ? 0 : start - 1);
+})();
+</script>
+</body>
+</html>
